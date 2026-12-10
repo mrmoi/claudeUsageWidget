@@ -128,7 +128,7 @@ final class App: NSObject, NSApplicationDelegate {
     add("Today    \(fmt(work(today)))  \(usd(cost(today)))  (+\(fmt(sum(today) - work(today))) cache reads)")
     add("7 days   \(fmt(work(recs)))  \(usd(cost(recs)))  (+\(fmt(sum(recs) - work(recs))) cache reads)")
     let mf = DateFormatter(); mf.dateFormat = "MMMM"
-    add("\(mf.string(from: now).padding(toLength: 8, withPad: " ", startingAt: 0))\(fmt(work(month)))  \(usd(cost(month)))  (+\(fmt(sum(month) - work(month))) cache reads)")
+    add("\(mf.string(from: now).padding(toLength: 10, withPad: " ", startingAt: 0))\(fmt(work(month)))  \(usd(cost(month)))  (+\(fmt(sum(month) - work(month))) cache reads)")
     m.addItem(.separator())
     add("By product (7 days | month)", bold: true)
     for src in ["Code", "Cowork"] {
