@@ -19,6 +19,21 @@ func price(_ model: String) -> (Double, Double) {
   return (3, 15)  // unknown: assume Sonnet-class
 }
 
+// The Claude desktop app records the plan's "extra usage" figure (field `xu`) in plan-usage-history.json.
+// Unit isn't documented, so it is shown as reported. It is plan-wide, not chat-specific.
+func latestExtraUsage() -> (Double, Date)? {
+  let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/plan-usage-history.json")
+  guard let d = try? Data(contentsOf: url), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+        let samples = o["samples"] as? [[String: Any]] else { return nil }
+  var best: (Double, Date)?
+  for x in samples {
+    guard let t = (x["t"] as? NSNumber)?.doubleValue, let u = x["u"] as? [String: Any], let v = (u["xu"] as? NSNumber)?.doubleValue else { continue }
+    let dt = Date(timeIntervalSince1970: t / 1000)
+    if best == nil || dt > best!.1 { best = (v, dt) }
+  }
+  return best
+}
+
 func usd(_ x: Double) -> String { String(format: x >= 100 ? "$%.0f" : "$%.2f", x) }
 
 func fmt(_ n: Int) -> String {
@@ -120,7 +135,11 @@ final class App: NSObject, NSApplicationDelegate {
       let r7 = recs.filter { $0.src == src }, rt = today.filter { $0.src == src }, rm = month.filter { $0.src == src }
       add("\(src.padding(toLength: 7, withPad: " ", startingAt: 0)) today \(fmt(work(rt))) \(usd(cost(rt)))  7d \(fmt(work(r7))) \(usd(cost(r7)))  mo \(fmt(work(rm))) \(usd(cost(rm)))")
     }
-    add("Chat    n/a (claude.ai chat isn't logged locally)")
+    if let (xu, t) = latestExtraUsage() {
+      let tf = DateFormatter(); tf.dateFormat = "MMM d, h:mm a"
+      add("Plan extra usage \(String(format: "%.2f", xu))  (as of \(tf.string(from: t)))")
+    }
+    add("Chat tokens n/a (claude.ai chat isn't logged locally)")
     m.addItem(.separator())
     add("Per day", bold: true)
     let df = DateFormatter(); df.dateFormat = "EEE MMM d"
