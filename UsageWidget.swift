@@ -79,7 +79,8 @@ final class App: NSObject, NSApplicationDelegate {
       let cal = Calendar.current
       let now = Date()
       let sod = cal.startOfDay(for: now)
-      let since = cal.date(byAdding: .day, value: -6, to: sod)!
+      let week = cal.date(byAdding: .day, value: -6, to: sod)!
+      let since = min(week, cal.dateInterval(of: .month, for: now)!.start)  // need the whole month and the last 7 days
       let recs = loadRecords(since: since)
       DispatchQueue.main.async { self.render(recs, now: now, sod: sod) }
     }
@@ -87,6 +88,11 @@ final class App: NSObject, NSApplicationDelegate {
 
   func render(_ recs: [Rec], now: Date, sod: Date) {
     let cal = Calendar.current
+    let som = cal.dateInterval(of: .month, for: now)!.start
+    let weekStart = cal.date(byAdding: .day, value: -6, to: sod)!
+    let month = recs.filter { $0.ts >= som }
+    let all = recs
+    let recs = all.filter { $0.ts >= weekStart }  // 7-day views below
     let today = recs.filter { $0.ts >= sod }
     let fiveH = recs.filter { $0.ts >= now.addingTimeInterval(-5*3600) }
     let sum = { (r: [Rec]) in r.reduce(0) { $0 + $1.total } }
@@ -106,11 +112,13 @@ final class App: NSObject, NSApplicationDelegate {
     add("Last 5h  \(fmt(work(fiveH)))  \(usd(cost(fiveH)))  (+\(fmt(sum(fiveH) - work(fiveH))) cache reads)")
     add("Today    \(fmt(work(today)))  \(usd(cost(today)))  (+\(fmt(sum(today) - work(today))) cache reads)")
     add("7 days   \(fmt(work(recs)))  \(usd(cost(recs)))  (+\(fmt(sum(recs) - work(recs))) cache reads)")
+    let mf = DateFormatter(); mf.dateFormat = "MMMM"
+    add("\(mf.string(from: now).padding(toLength: 8, withPad: " ", startingAt: 0))\(fmt(work(month)))  \(usd(cost(month)))  (+\(fmt(sum(month) - work(month))) cache reads)")
     m.addItem(.separator())
-    add("By product (7 days)", bold: true)
+    add("By product (7 days | month)", bold: true)
     for src in ["Code", "Cowork"] {
-      let r7 = recs.filter { $0.src == src }, rt = today.filter { $0.src == src }
-      add("\(src.padding(toLength: 7, withPad: " ", startingAt: 0)) today \(fmt(work(rt))) \(usd(cost(rt)))  7d \(fmt(work(r7))) \(usd(cost(r7)))")
+      let r7 = recs.filter { $0.src == src }, rt = today.filter { $0.src == src }, rm = month.filter { $0.src == src }
+      add("\(src.padding(toLength: 7, withPad: " ", startingAt: 0)) today \(fmt(work(rt))) \(usd(cost(rt)))  7d \(fmt(work(r7))) \(usd(cost(r7)))  mo \(fmt(work(rm))) \(usd(cost(rm)))")
     }
     add("Chat    n/a (claude.ai chat isn't logged locally)")
     m.addItem(.separator())
