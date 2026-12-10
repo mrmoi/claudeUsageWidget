@@ -1,6 +1,6 @@
 import Cocoa
 
-struct Rec { let ts: Date; let model: String; let inp: Int; let out: Int; let cw: Int; let cr: Int
+struct Rec { let src: String; let ts: Date; let model: String; let inp: Int; let out: Int; let cw: Int; let cr: Int
   var total: Int { inp + out + cw + cr }
   var cost: Double {
     let (pi, po) = price(model)  // USD per million tokens; cache write = 1.25x input, cache read = 0.1x input
@@ -29,14 +29,22 @@ func fmt(_ n: Int) -> String {
   return "\(n)"
 }
 
+// Claude Code logs live in ~/.claude/projects; Cowork (Claude desktop agent mode) keeps the same JSONL format under
+// ~/Library/Application Support/Claude/local-agent-mode-sessions/**/.claude/projects. Plain claude.ai chat usage is
+// not stored locally, so it cannot be measured here.
 func loadRecords(since: Date) -> [Rec] {
-  let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+  let home = FileManager.default.homeDirectoryForCurrentUser
+  return loadRecords(root: home.appendingPathComponent(".claude/projects"), src: "Code", since: since)
+    + loadRecords(root: home.appendingPathComponent("Library/Application Support/Claude/local-agent-mode-sessions"), src: "Cowork", since: since)
+}
+
+func loadRecords(root: URL, src: String, since: Date) -> [Rec] {
   guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
   let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
   let iso2 = ISO8601DateFormatter()
   var byId: [String: Rec] = [:]
   var anon: [Rec] = []
-  for case let url as URL in en where url.pathExtension == "jsonl" {
+  for case let url as URL in en where url.pathExtension == "jsonl" && (src == "Code" || url.path.contains("/.claude/projects/")) {
     if let m = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, m < since { continue }
     guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { continue }
     for line in text.split(separator: "\n") where line.contains("\"usage\"") {
@@ -47,7 +55,7 @@ func loadRecords(since: Date) -> [Rec] {
       let model = msg["model"] as? String ?? "unknown"
       if model == "<synthetic>" { continue }
       func i(_ k: String) -> Int { (u[k] as? NSNumber)?.intValue ?? 0 }
-      let r = Rec(ts: ts, model: model, inp: i("input_tokens"), out: i("output_tokens"),
+      let r = Rec(src: src, ts: ts, model: model, inp: i("input_tokens"), out: i("output_tokens"),
                   cw: i("cache_creation_input_tokens"), cr: i("cache_read_input_tokens"))
       if let id = msg["id"] as? String { byId[id] = r } else { anon.append(r) }  // streamed duplicates: keep last
     }
@@ -94,10 +102,17 @@ final class App: NSObject, NSApplicationDelegate {
         .font: bold ? NSFont.boldSystemFont(ofSize: 13) : NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)])
       m.addItem(mi)
     }
-    add("Claude Code usage (tokens, est. cost)", bold: true)
+    add("Claude usage (tokens, est. cost)", bold: true)
     add("Last 5h  \(fmt(work(fiveH)))  \(usd(cost(fiveH)))  (+\(fmt(sum(fiveH) - work(fiveH))) cache reads)")
     add("Today    \(fmt(work(today)))  \(usd(cost(today)))  (+\(fmt(sum(today) - work(today))) cache reads)")
     add("7 days   \(fmt(work(recs)))  \(usd(cost(recs)))  (+\(fmt(sum(recs) - work(recs))) cache reads)")
+    m.addItem(.separator())
+    add("By product (7 days)", bold: true)
+    for src in ["Code", "Cowork"] {
+      let r7 = recs.filter { $0.src == src }, rt = today.filter { $0.src == src }
+      add("\(src.padding(toLength: 7, withPad: " ", startingAt: 0)) today \(fmt(work(rt))) \(usd(cost(rt)))  7d \(fmt(work(r7))) \(usd(cost(r7)))")
+    }
+    add("Chat    n/a (claude.ai chat isn't logged locally)")
     m.addItem(.separator())
     add("Per day", bold: true)
     let df = DateFormatter(); df.dateFormat = "EEE MMM d"
